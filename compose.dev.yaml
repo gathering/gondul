@@ -1,0 +1,137 @@
+# Gondul - local development stack
+#
+#   docker compose -f compose.dev.yaml up --build
+#
+# Source is bind-mounted and the API + worker run with `fastapi dev` (auto-reload).
+#
+#   http://localhost:8081   web frontend (nginx -> api)
+#   http://localhost:8080   API (docs at /docs)
+#   http://localhost:8001   api-worker
+#   http://localhost:9090   Prometheus
+#   localhost:5432 / 6379   Postgres / Redis
+#
+# NETBOX_URL and NETBOX_TOKEN are read from .env (the repo root one).
+
+name: gondul-dev
+
+x-postgres-env: &postgres-env
+  POSTGRES_SERVER: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USERNAME: postgres
+  POSTGRES_PASSWORD: postgres
+  POSTGRES_DATABASE: postgres
+
+x-redis-env: &redis-env
+  REDIS_SERVER: redis
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+
+services:
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - 5432:5432
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: docker.io/library/redis:8-alpine
+    ports:
+      - 6379:6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    build: ./api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *postgres-env
+    volumes:
+      - ./api/app:/app/app:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      <<: [*postgres-env, *redis-env]
+      ENVIRONMENT: local
+      NETBOX_URL: ${NETBOX_URL:-http://localhost:8000}
+      NETBOX_TOKEN: ${NETBOX_TOKEN:-}
+      BACKEND_CORS_ORIGINS: http://localhost:8080,http://localhost:8081
+    volumes:
+      - ./api/app:/app/app:ro
+    ports:
+      - 8080:8080
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  api-worker:
+    build: ./api-worker
+    command: ["fastapi", "dev", "app/api.py", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *redis-env
+      NETBOX_URL: ${NETBOX_URL:-http://localhost:8000}
+      NETBOX_TOKEN: ${NETBOX_TOKEN:-dummy}
+      PROM_URL: http://prometheus:9090
+      PSQL_CONNECTION_STRING: postgresql+psycopg2://postgres:postgres@postgres:5432/postgres
+    volumes:
+      - ./api-worker/app:/app/app:ro
+    ports:
+      - 8001:8001
+    stop_signal: SIGKILL
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    environment:
+      GONDUL_API_UPSTREAM: api:8080
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./web/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - 8081:80
+    depends_on:
+      - api
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.9.1
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - 9090:9090
+
+  blackbox-exporter:
+    image: quay.io/prometheus/blackbox-exporter:v0.27.0
+
+  snmp-exporter:
+    image: quay.io/prometheus/snmp-exporter:v0.30.1
+    command: ["--config.file=/etc/snmp_exporter/snmp.yml"]
+    volumes:
+      - ./api/hacking/snmp.yml:/etc/snmp_exporter/snmp.yml:ro
+
+networks:
+  default:
+    enable_ipv6: true
+
+volumes:
+  postgres:

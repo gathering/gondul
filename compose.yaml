@@ -1,0 +1,158 @@
+# Gondul - production stack
+#
+#   cp .env-example .env     # fill in secrets (POSTGRES_PASSWORD, NETBOX_URL, NETBOX_TOKEN, ...)
+#   docker compose up -d --build
+#
+# The web frontend is published on GONDUL_HTTP_PORT (default 80), and the API on
+# GONDUL_API_BIND:GONDUL_API_PORT (default 127.0.0.1:8080). Put a TLS-terminating
+# reverse proxy in front of it, or enable basic auth (GONDUL_AUTH_BASIC + htpasswd) at minimum.
+# For local development use compose.dev.yaml instead.
+
+name: gondul
+
+x-postgres-env: &postgres-env
+  POSTGRES_SERVER: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USERNAME: ${POSTGRES_USERNAME:-gondul}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  POSTGRES_DATABASE: ${POSTGRES_DATABASE:-gondul}
+
+x-redis-env: &redis-env
+  REDIS_SERVER: redis
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  postgres:
+    <<: *restart
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USERNAME:-gondul}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DATABASE:-gondul}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    <<: *restart
+    image: docker.io/library/redis:8-alpine
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # applies alembic migrations
+  migrate:
+    image: gondul-api:${GONDUL_TAG:-latest}
+    build: ./api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *postgres-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *restart
+    image: gondul-api:${GONDUL_TAG:-latest}
+    build: ./api
+    environment:
+      <<: [*postgres-env, *redis-env]
+      ENVIRONMENT: production
+      NETBOX_URL: ${NETBOX_URL:?set NETBOX_URL in .env}
+      NETBOX_TOKEN: ${NETBOX_TOKEN:?set NETBOX_TOKEN in .env}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-}
+      SLACK_WEBHOOK_URI: ${SLACK_WEBHOOK_URI:-}
+      KEA_DHCP4_API_URI: ${KEA_DHCP4_API_URI:-}
+      KEA_DHCP6_API_URI: ${KEA_DHCP6_API_URI:-}
+    ports:
+      # For other services calling the API directly. Localhost-only by default; set
+      # GONDUL_API_BIND=0.0.0.0 (or an interface address) to expose it. The API has no auth.
+      - ${GONDUL_API_BIND:-127.0.0.1}:${GONDUL_API_PORT:-8080}:8080
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  api-worker:
+    <<: *restart
+    image: gondul-api-worker:${GONDUL_TAG:-latest}
+    build: ./api-worker
+    environment:
+      <<: *redis-env
+      NETBOX_URL: ${NETBOX_URL:?set NETBOX_URL in .env}
+      NETBOX_TOKEN: ${NETBOX_TOKEN:?set NETBOX_TOKEN in .env}
+      PROM_URL: ${PROM_URL:-http://prometheus:9090}
+      PROM_USER: ${PROM_USER:-}
+      PROM_PASSWORD: ${PROM_PASSWORD:-}
+      # Database holding the `snmp` table. Defaults to Gondul's own Postgres.
+      PSQL_CONNECTION_STRING: ${PSQL_CONNECTION_STRING:-postgresql+psycopg2://${POSTGRES_USERNAME:-gondul}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DATABASE:-gondul}}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *restart
+    image: gondul-web:${GONDUL_TAG:-latest}
+    build: ./web
+    environment:
+      GONDUL_API_UPSTREAM: api:8080
+      GONDUL_AUTH_BASIC: ${GONDUL_AUTH_BASIC:-off}
+    volumes:
+      # Only read when GONDUL_AUTH_BASIC != off. Create with: htpasswd -c docker/htpasswd <user>
+      - ${GONDUL_HTPASSWD:-./docker/htpasswd.example}:/etc/nginx/htpasswd:ro
+    ports:
+      - ${GONDUL_HTTP_PORT:-80}:80
+    depends_on:
+      api:
+        condition: service_healthy
+
+  prometheus:
+    <<: *restart
+    image: docker.io/prom/prometheus:v3.9.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    volumes:
+      - prometheus:/prometheus
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      # Localhost only, for debugging
+      - 127.0.0.1:${PROMETHEUS_PORT:-9090}:9090
+
+  blackbox-exporter:
+    <<: *restart
+    image: quay.io/prometheus/blackbox-exporter:v0.27.0
+
+  snmp-exporter:
+    <<: *restart
+    image: quay.io/prometheus/snmp-exporter:v0.30.1
+    command: ["--config.file=/etc/snmp_exporter/snmp.yml"]
+    volumes:
+      # Override with your own config holding the real SNMP communities
+      - ${SNMP_EXPORTER_CONFIG:-./api/hacking/snmp.yml}:/etc/snmp_exporter/snmp.yml:ro
+
+networks:
+  default:
+    enable_ipv6: true
+
+volumes:
+  postgres:
+  redis:
+  prometheus:

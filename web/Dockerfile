@@ -6,7 +6,9 @@ FROM nginx:1.31-alpine
 ENV GONDUL_API_UPSTREAM=api:8080 \
     # "off" disables HTTP basic auth; any other value enables it and is used as the realm.
     # When enabled, mount an htpasswd file at /etc/nginx/htpasswd.
-    GONDUL_AUTH_BASIC=off
+    GONDUL_AUTH_BASIC=off \
+    # Makes the nginx image export NGINX_LOCAL_RESOLVERS from /etc/resolv.conf
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 

@@ -38,8 +38,8 @@ COPY app ./app
 USER gondul
 
 EXPOSE 8001
-HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/openapi.json', timeout=2)"]
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5m --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
 
 # Keep a single process: each process starts its own polling jobs.
 CMD ["fastapi", "run", "app/api.py", "--host", "0.0.0.0", "--port", "8001"]

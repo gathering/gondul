@@ -236,7 +236,8 @@ docker compose -f compose.dev.yaml up --build
   `docker compose -f compose.dev.yaml up --build`.
 - Without a reachable NetBox, the stack still starts, but the device list is empty.
 
-Stop it with `docker compose -f compose.dev.yaml down`. Add `-v` to wipe the dev database.
+Stop it with `docker compose -f compose.dev.yaml --profile fake-snmp down`. Add `-v` to wipe
+the dev database.
 
 
 ## I want SNMP data for testing but i don't personally own a datacenter

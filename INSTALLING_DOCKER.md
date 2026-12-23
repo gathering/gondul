@@ -25,7 +25,7 @@ There are two compose files:
 
 ## Requirements
 
-- Docker Engine with the Compose plugin (`docker compose version`) or whatever else you prefer
+- A container builder and runtime, such as Docker Engine with the Compose plugin (`docker compose version`) or podman + podman-compose
 - IPv6 enabled for Docker networks if you want IPv6 ping (both compose files set
   `enable_ipv6: true` on the default network)
 - A NetBox instance and API token

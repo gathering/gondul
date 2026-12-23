@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Gondul frontend: static files served by nginx, /api proxied to the Gondul API.
-FROM nginx:1.28-alpine
+FROM nginx:1.31-alpine
 
 # host:port of the Gondul API, as seen from this container
 ENV GONDUL_API_UPSTREAM=api:8080 \

@@ -17,10 +17,7 @@ class OplogBase(SQLModel, table=True):
 
 class Oplog(BaseModel):
     oplog: list[OplogBase]
-    time: AwareDatetime = SqlField(
-        default = datetime.now(ZoneInfo("UTC")),
-        sa_type = DateTime(timezone=True),
-    )
+    time: AwareDatetime | None = None  # None until the first entry
     hash: str | None = None
     
 class OplogCreate(BaseModel):

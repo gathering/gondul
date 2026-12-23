@@ -1,5 +1,4 @@
 # Prometheus config for the docker compose stacks (compose.yaml / compose.dev.yaml).
-# Same as api/hacking/prometheus.yml, but pointing at compose service names.
 global:
   scrape_interval: "10s"
   scrape_timeout: "1s"

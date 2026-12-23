@@ -61,7 +61,7 @@ snmp_table = Table(
     Column('metadata', JSONB),
     Column('data', JSONB),
 )
-psql_engine = create_engine(settings.PSQL_CONNECTION_STRING)
+psql_engine = create_engine(settings.PSQL_CONNECTION_STRING) if settings.PSQL_CONNECTION_STRING else None
 
 def _update_cache(key: str, data):
     start_time = time.time()
@@ -124,35 +124,17 @@ def get_devices() -> dict[str, GondulDevice]:
         #            #print(uplink)
         #            break
 
-        placement: Placement
-        if "gondul_placement" in device.custom_fields and device.custom_fields["gondul_placement"]:
-            _placement = device.custom_fields["gondul_placement"]
-            if 'x' not in _placement or _placement['x'] is None:
-                _placement['x'] = random.randrange(50, 1400, 20)
-            if 'y' not in _placement or _placement['y'] is None:
-                _placement['y'] = random.randrange(50, 600, 20)
-            placement = Placement(
-                x=_placement["x"],
-                y=_placement["y"],
-                height=_placement["height"],
-                width=_placement["width"],
-            )
-        else:
-            _placement = device.custom_fields["gondul_placement"]
-            placement = Placement(
-                x=_placement["x"],
-                y=_placement["y"],
-                height=_placement["height"],
-                width=_placement["width"],
-            )
-            if not placement.x:
-                placement.x = random.randrange(50, 1400, 20)
-            if not placement.y:
-                placement.y = random.randrange(50, 600, 20)
-            if not placement.height:
-                placement.height = 16
-            if not placement.width:
-                placement.width = 120
+        # Seeded on the name, so a device without a saved placement stays put between syncs
+        rng = random.Random(device.name)
+        _placement = {
+            "x": rng.randrange(50, 1400, 20),
+            "y": rng.randrange(50, 600, 20),
+            "height": 16,
+            "width": 120,
+        }
+        saved = device.custom_fields.get("gondul_placement") or {}
+        _placement.update({k: v for k, v in saved.items() if v is not None})
+        placement = Placement(**_placement)
 
         dev = GondulDevice(
                 sysname=device.name,
@@ -547,7 +529,7 @@ class Job:
 
     def start(self) -> None:
         logger.info(f'starting job {self.name}')
-        self.scheduler.every(self.interval).seconds.do(self.jobqueue.put, self.poller_func)
+        self.scheduler.every(self.interval).seconds.do(self.enqueue)
         self.thread = threading.Thread(daemon=True, target=self.run, name=self.name)
         self.thread.start()
         self.ticker_thread = threading.Thread(daemon=True, target=self.ticker, name=f"{self.name}-ticker")
@@ -555,11 +537,13 @@ class Job:
 
     def stop(self) -> None:
         logger.info(f'stopping job {self.name}')
-        self.stopp = True
-        self.thread.join(timeout=5.0)
-        if self.thread.is_alive():
-            logger.warning('failed stopping thread')
+        self.stopp = True  # daemon threads, so there is nothing to wait for
+
+    def enqueue(self) -> None:
+        # One waiting run is enough. Without this the queue grows when a run outlasts the interval.
+        if self.jobqueue.empty():
+            self.jobqueue.put(self.poller_func)
 
     def add_now(self) -> None:
         logger.info(f'triggering update of {self.name}')
-        self.jobqueue.put(self.poller_func)
+        self.enqueue()

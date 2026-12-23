@@ -8,3 +8,6 @@ web/files/
 __pycache__
 api-faker
 api-old
+.vscode
+docker/htpasswd
+docker/snmp.yml

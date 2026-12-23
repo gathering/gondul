@@ -2,11 +2,11 @@
 name = "app"
 version = "0.1.0"
 description = ""
-requires-python = ">=3.10,<4.0"
+requires-python = ">=3.15,<4.0"
 dependencies = [
     "alembic>=1.15.2",
     "fastapi[standard]>=0.115.12",
-    "psycopg[binary]>=3.2.6",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.11.3",
     "pydantic-settings>=2.8.1",
     "pyisckea>=0.9.2",

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     PROM_USER: str | None = None
     PROM_PASSWORD: str | None = None
 
-    PSQL_CONNECTION_STRING: str
+    # Database with an `snmp` table filled by svipul/skogul. Unset: read SNMP from Prometheus.
+    PSQL_CONNECTION_STRING: str | None = None
 
 settings = Settings()  # type: ignore

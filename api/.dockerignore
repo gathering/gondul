@@ -6,3 +6,9 @@ app.egg-info
 .coverage
 htmlcov
 .venv
+
+# Not needed in the image
+.env
+hacking
+Dockerfile
+.dockerignore

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Gondul API (FastAPI). Serves /api for the frontend; reads from Redis + Postgres.
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 

@@ -10,7 +10,7 @@ uv run fastapi dev app/api.py
 
 == Configuration
 
-See `.env-example`.
+See `.env.example`.
 
 === Generate models
 

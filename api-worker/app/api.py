@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Response, Request
 import redis
 import hashlib
+import time
 
 from .cache import pool
 from .main import Job, get_devices, get_networks, getPing, getSnmp, getSnmpPorts, devicesAdapter, networkAdapter, getSnmpPortsSql, getSnmpSql, pingAdapter
@@ -29,6 +30,17 @@ async def lifespan(app: FastAPI):
         job.stop()
 
 app = FastAPI(lifespan=lifespan)
+
+# Well above the slowest job: a device sync can take a couple of minutes
+STALE_AFTER = 300
+
+@app.get('/health')
+def health(cache=Depends(get_cache)):
+    now = time.time()
+    stale = [name for name in jobs if now - int(cache.get(f"{name}:updated") or 0) > STALE_AFTER]
+    if stale:
+        raise HTTPException(status_code=503, detail=f"No successful run in {STALE_AFTER}s: {', '.join(stale)}")
+    return {"ok": "ok"}
 
 @app.post('/update/device/{device}')
 async def update_device(device: str, request: Request, response: Response, cache=Depends(get_cache)):

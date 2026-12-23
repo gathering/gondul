@@ -225,8 +225,8 @@ docker compose -f compose.dev.yaml up --build
 | `localhost:5432`          | Postgres (`postgres` / `postgres`) |
 | `localhost:6379`          | Redis                  |
 
-- Everything is published on localhost only. If port 8080 is taken, set `GONDUL_API_PORT` in
-  `.env`.
+- Everything is published on localhost only. If port 8081 or 8080 is taken, set
+  `GONDUL_HTTP_PORT` or `GONDUL_API_PORT` in `.env`.
 - A NetBox on your own machine is `NETBOX_URL=http://host.docker.internal:<port>`. Inside the
   containers, `localhost` is the container itself.
 - `api/app` and `api-worker/app` are bind-mounted, and both run `fastapi dev`, so saving

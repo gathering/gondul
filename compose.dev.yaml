@@ -5,10 +5,12 @@
 # Source is bind-mounted and the API + worker run with `fastapi dev` (auto-reload).
 #
 #   http://localhost:8081   web frontend (nginx -> api)
-#   http://localhost:8080   API (docs at /docs). Port taken? Set GONDUL_API_PORT in .env
+#   http://localhost:8080   API (docs at /docs)
 #   http://localhost:8001   api-worker
 #   http://localhost:9090   Prometheus
 #   localhost:5432 / 6379   Postgres / Redis
+#
+# Port taken? Set GONDUL_HTTP_PORT (web) or GONDUL_API_PORT (API) in .env.
 #
 # All ports are published on localhost only. NETBOX_URL and NETBOX_TOKEN are read from .env
 # (the repo root one). A NetBox on this machine is http://host.docker.internal:<port>.
@@ -122,7 +124,7 @@ services:
       - ./web:/usr/share/nginx/html:ro
       - ./web/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
-      - 127.0.0.1:8081:80
+      - 127.0.0.1:${GONDUL_HTTP_PORT:-8081}:80
     depends_on:
       - api
 

@@ -2,7 +2,7 @@
 # Gondul API worker. Polls NetBox/Prometheus/Postgres and fills the Redis cache.
 
 # --- build: psycopg2 is built from source and needs libpq headers + a compiler
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.15-slim-trixie AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 # --- runtime: only the libpq shared library
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-trixie
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq5 \

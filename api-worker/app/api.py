@@ -5,7 +5,7 @@ import hashlib
 import time
 
 from .cache import pool
-from .main import Job, get_devices, get_networks, getPing, getSnmp, getSnmpPorts, devicesAdapter, networkAdapter, getSnmpPortsSql, getSnmpSql, pingAdapter
+from .main import Job, get_devices, get_networks, getPing, getSnmp, getSnmpPorts, devicesAdapter, networkAdapter, getSnmpPortsSql, getSnmpSql, pingAdapter, psql_engine
 
 def get_cache():
     return redis.Redis(connection_pool=pool)
@@ -13,8 +13,8 @@ def get_cache():
 jobs = {
     "devices": Job("devices", get_devices, 6, dump_adapter=devicesAdapter),
     "ping": Job("ping", getPing, 1, dump_adapter=pingAdapter),
-    "snmp": Job("snmp", getSnmpSql, 5),
-    "snmp:ports": Job("snmp:ports", getSnmpPortsSql, 5),
+    "snmp": Job("snmp", getSnmpSql if psql_engine else getSnmp, 5),
+    "snmp:ports": Job("snmp:ports", getSnmpPortsSql if psql_engine else getSnmpPorts, 5),
     "networks": Job("networks", get_networks, 5, dump_adapter=networkAdapter),
 }
 

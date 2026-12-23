@@ -61,7 +61,7 @@ snmp_table = Table(
     Column('metadata', JSONB),
     Column('data', JSONB),
 )
-psql_engine = create_engine(settings.PSQL_CONNECTION_STRING)
+psql_engine = create_engine(settings.PSQL_CONNECTION_STRING) if settings.PSQL_CONNECTION_STRING else None
 
 def _update_cache(key: str, data):
     start_time = time.time()

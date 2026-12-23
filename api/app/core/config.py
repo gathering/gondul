@@ -3,11 +3,10 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AnyUrl,
     BeforeValidator,
-    PostgresDsn,
     computed_field
 )
-from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 def parse_cors(v: Any) -> list[str] | str:
@@ -58,15 +57,16 @@ class Settings(BaseSettings):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def SQLALCHEMY_DATABASE_URI(self) -> PostgresDsn:
-        return MultiHostUrl.build(
-            scheme="postgresql+psycopg",
+    def SQLALCHEMY_DATABASE_URI(self) -> str:
+        # URL.create escapes special characters in the password
+        return URL.create(
+            drivername="postgresql+psycopg",
             username=self.POSTGRES_USERNAME,
             password=self.POSTGRES_PASSWORD,
             host=self.POSTGRES_SERVER,
             port=self.POSTGRES_PORT,
-            path=self.POSTGRES_DATABASE,
-        )
+            database=self.POSTGRES_DATABASE,
+        ).render_as_string(hide_password=False)
 
 
 settings = Settings()  # type: ignore

@@ -5,12 +5,15 @@
 # Source is bind-mounted and the API + worker run with `fastapi dev` (auto-reload).
 #
 #   http://localhost:8081   web frontend (nginx -> api)
-#   http://localhost:8080   API (docs at /docs)
+#   http://localhost:8080   API (docs at /docs). Port taken? Set GONDUL_API_PORT in .env
 #   http://localhost:8001   api-worker
 #   http://localhost:9090   Prometheus
 #   localhost:5432 / 6379   Postgres / Redis
 #
-# NETBOX_URL and NETBOX_TOKEN are read from .env (the repo root one).
+# All ports are published on localhost only. NETBOX_URL and NETBOX_TOKEN are read from .env
+# (the repo root one). A NetBox on this machine is http://host.docker.internal:<port>.
+#
+# Fake SNMP data for every switch in NetBox: add `--profile fake-snmp`.
 
 name: gondul-dev
 
@@ -20,6 +23,11 @@ x-postgres-env: &postgres-env
   POSTGRES_USERNAME: postgres
   POSTGRES_PASSWORD: postgres
   POSTGRES_DATABASE: postgres
+
+# Lets the containers reach a NetBox running on the host (built in on Docker Desktop)
+x-host-gateway: &host-gateway
+  extra_hosts:
+    - host.docker.internal:host-gateway
 
 x-redis-env: &redis-env
   REDIS_SERVER: redis
@@ -32,11 +40,13 @@ services:
     environment:
       POSTGRES_PASSWORD: postgres
     ports:
-      - 5432:5432
+      - 127.0.0.1:5432:5432
     volumes:
       - postgres:/var/lib/postgresql
+      # Runs once, on an empty volume. `down -v` to run it again.
+      - ./docker/dev-snmp-table.sql:/docker-entrypoint-initdb.d/snmp.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -44,7 +54,7 @@ services:
   redis:
     image: docker.io/library/redis:8-alpine
     ports:
-      - 6379:6379
+      - 127.0.0.1:6379:6379
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -63,18 +73,19 @@ services:
         condition: service_healthy
 
   api:
+    <<: *host-gateway
     build: ./api
     command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8080"]
     environment:
       <<: [*postgres-env, *redis-env]
       ENVIRONMENT: local
-      NETBOX_URL: ${NETBOX_URL:-http://localhost:8000}
+      NETBOX_URL: ${NETBOX_URL:-http://host.docker.internal:8000}
       NETBOX_TOKEN: ${NETBOX_TOKEN:-}
       BACKEND_CORS_ORIGINS: http://localhost:8080,http://localhost:8081
     volumes:
       - ./api/app:/app/app:ro
     ports:
-      - 8080:8080
+      - 127.0.0.1:${GONDUL_API_PORT:-8080}:8080
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -82,19 +93,21 @@ services:
         condition: service_healthy
 
   api-worker:
+    <<: *host-gateway
     build: ./api-worker
     command: ["fastapi", "dev", "app/api.py", "--host", "0.0.0.0", "--port", "8001"]
     environment:
       <<: *redis-env
-      NETBOX_URL: ${NETBOX_URL:-http://localhost:8000}
+      NETBOX_URL: ${NETBOX_URL:-http://host.docker.internal:8000}
       NETBOX_TOKEN: ${NETBOX_TOKEN:-dummy}
       PROM_URL: http://prometheus:9090
+      # SNMP comes from the `snmp` table (see extras/tools/fake-snmp.py).
+      # Remove this line to read live SNMP from Prometheus instead.
       PSQL_CONNECTION_STRING: postgresql+psycopg2://postgres:postgres@postgres:5432/postgres
     volumes:
       - ./api-worker/app:/app/app:ro
     ports:
-      - 8001:8001
-    stop_signal: SIGKILL
+      - 127.0.0.1:8001:8001
     depends_on:
       redis:
         condition: service_healthy
@@ -109,7 +122,7 @@ services:
       - ./web:/usr/share/nginx/html:ro
       - ./web/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
-      - 8081:80
+      - 127.0.0.1:8081:80
     depends_on:
       - api
 
@@ -118,7 +131,7 @@ services:
     volumes:
       - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - 9090:9090
+      - 127.0.0.1:9090:9090
 
   blackbox-exporter:
     image: quay.io/prometheus/blackbox-exporter:v0.27.0
@@ -128,6 +141,24 @@ services:
     command: ["--config.file=/etc/snmp_exporter/snmp.yml"]
     volumes:
       - ./api/hacking/snmp.yml:/etc/snmp_exporter/snmp.yml:ro
+
+  # The API image already has the one dependency fake-snmp.py needs
+  fake-snmp:
+    profiles: [fake-snmp]
+    build: ./api
+    entrypoint: ["python", "/tools/fake-snmp.py"]
+    command: ["run"]
+    environment:
+      PSQL_CONNECTION_STRING: postgresql://postgres:postgres@postgres:5432/postgres
+      GONDUL_API_URL: http://api:8080
+    volumes:
+      - ./extras/tools:/tools:ro
+    healthcheck:
+      disable: true
+    # Exits until the first NetBox sync has produced switches
+    restart: on-failure
+    depends_on:
+      - api
 
 networks:
   default:

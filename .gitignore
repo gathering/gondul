@@ -10,3 +10,4 @@ api-faker
 api-old
 .vscode
 docker/htpasswd
+docker/snmp.yml
